@@ -1,0 +1,39 @@
+import pandas as pd,numpy as np,math,statistics,zipfile,sys
+from pathlib import Path
+d=pd.read_csv('previsoes.csv.gz',parse_dates=['data'])
+assert not d.duplicated(['posto','data']).any()
+assert d.groupby('posto').data.diff().min().days>=7
+tab=pd.read_csv('resultados.csv').set_index('teste')
+for test,t in tab.iterrows():
+ b=d
+ if test=='2000-09':b=d[d.data.dt.year<=2009]
+ if test=='2010-14':b=d[d.data.dt.year>=2010]
+ if test=='90pct':b=d[d.groupby('posto').y.transform('size')>=.9*(521+260)]
+ assert b.posto.nunique()==t.postos and len(b)==t.semanas and b.y.sum()==t.eventos
+ for col in ['base','novo','estado','sazonal']:
+  err=((b.y-b[col])**2).groupby(b.posto).mean().mean()
+  assert abs(err-t['persistencia' if col=='estado' else col])<1e-10
+print('Previsões e tabelas consistentes')
+if '--diario' not in sys.argv:sys.exit()
+def series(prefix,name):
+ z=zipfile.ZipFile(next(Path('.').glob(prefix+'*zip')))
+ df=pd.read_csv(z.open(next(k for k in z.namelist() if k.endswith('/'+name+'.csv'))))
+ df.index=pd.to_datetime(df.iloc[:,:3])
+ return df.iloc[:,3:].where(df.iloc[:,3:]>=0)
+Q=series('03','streamflow_mmd');P=series('05','precipitation_AWAP').reindex(Q.index)
+w=pd.read_csv('pesos.csv');n=0
+for i,r in d.groupby('posto'):
+ q=Q[i].to_numpy();p=P[i].to_numpy();lim=np.nanpercentile(Q[i].loc['1990':'1999'],5)
+ for row in r.iloc[[0,len(r)//2,-1]].itertuples():
+  j=Q.index.get_loc(row.data)
+  assert Q.index[j]==P.index[j] and row.y==int(min(q[j+1:j+8])<lim)
+  drops=[math.log(q[u-1]/q[u]) for u in range(j-364,j+1) if q[u-1]>q[u]>0 and all(v<1 for v in p[u-2:u+1])]
+  assert len(drops)>=10
+  k=statistics.median(drops);ang=2*math.pi*row.data.dayofyear/365.25
+  x=[1,math.sin(ang),math.cos(ang),math.log1p(p[j]),math.log1p(sum(p[j-6:j+1])),math.log(q[j]+.001),math.log(sum(q[j-6:j+1])/7+.001),math.log((q[j]+.001)/(q[j-6]+.001)),math.log((q[j]+.001)/(lim+.001)),float(q[j]<lim),k,k*math.log(q[j]+.001)]
+  for m in ['base','novo']:
+   vals=w[w.modelo==m]
+   z=sum((v-a.media)*a.peso/a.dp for v,a in zip(x,vals.itertuples()))
+   assert abs(getattr(row,m)-1/(1+math.exp(-z)))<1e-9
+  n+=1
+print('Conferência diária direta:',n)

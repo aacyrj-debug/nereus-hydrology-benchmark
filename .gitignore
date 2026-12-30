@@ -1,0 +1,10 @@
+__pycache__/
+*.py[cod]
+.venv/
+.env
+.env.*
+.git/
+*.zip
+Units_01_TimeseriesData.pdf
+selecao.csv
+postos.csv
