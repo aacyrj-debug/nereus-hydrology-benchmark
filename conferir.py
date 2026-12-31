@@ -1,15 +1,22 @@
 import pandas as pd,numpy as np,math,statistics,zipfile,sys
 from pathlib import Path
+if not __debug__:
+ raise SystemExit("Execute sem -O ou -OO para preservar as verificações")
 d=pd.read_csv('previsoes.csv.gz',parse_dates=['data'])
 assert not d.duplicated(['posto','data']).any()
 assert d.groupby('posto').data.diff().min().days>=7
 tab=pd.read_csv('resultados.csv').set_index('teste')
+if not tab.index.is_unique or set(tab.index)!={'principal','2000-09','2010-14','90pct'}:
+ raise ValueError("Esperadas quatro linhas distintas dos recortes publicados")
 for test,t in tab.iterrows():
  b=d
  if test=='2000-09':b=d[d.data.dt.year<=2009]
  if test=='2010-14':b=d[d.data.dt.year>=2010]
  if test=='90pct':b=d[d.groupby('posto').y.transform('size')>=.9*(521+260)]
  assert b.posto.nunique()==t.postos and len(b)==t.semanas and b.y.sum()==t.eventos
+ ganho=t['base']-t['novo']
+ if not (abs(ganho-t['ganho'])<1e-10 and abs(100*ganho/t['base']-t['percentual'])<1e-8):
+  raise ValueError(f"Ganho inconsistente em {test}")
  for col in ['base','novo','estado','sazonal']:
   err=((b.y-b[col])**2).groupby(b.posto).mean().mean()
   assert abs(err-t['persistencia' if col=='estado' else col])<1e-10
